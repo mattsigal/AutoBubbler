@@ -116,6 +116,7 @@ class Template:
         self.size = [(im.shape[1], im.shape[0]) for im in self.rgb]
         self.page_rect = [p.rect for p in doc]
         self.pyr = [_Pyramid(a, PYR) for a in self.align]
+        self.back_row_px = (qmap["80"]["A"][1] - qmap["41"]["A"][1]) / 39.0 * S
         doc.close()
 
 
@@ -182,6 +183,32 @@ def align_refine(sp, tp, cc, H):
             break
         cc, H = c2, _scale_h(H2, 1.0 / f)
     return cc, H
+
+
+def _snap_back_rows(sp, tp, cc, H, row_px, max_rows=4):
+    """The back page is 40 identical rows of bubbles, so coarse ECC can lock
+    onto a shifted-row local optimum when a scan has a large vertical margin
+    offset. Check integer row shifts in template space and re-refine if better."""
+    t_img, s_img = tp.lv[0.5], sp.lv[0.5]
+    th, tw = t_img.shape
+    tf = t_img.ravel() - t_img.mean()
+    tn = float(np.linalg.norm(tf)) + 1e-9
+
+    best_k, best_ncc = 0, -2.0
+    for k in range(-max_rows, max_rows + 1):
+        T = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, k * row_px], [0.0, 0.0, 1.0]])
+        Hk = _scale_h(H @ T, 0.5)
+        w = cv2.warpPerspective(s_img, Hk, (tw, th),
+                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=0)
+        wf = w.ravel() - w.mean()
+        ncc = float(np.dot(wf, tf) / (np.linalg.norm(wf) * tn + 1e-9))
+        if ncc > best_ncc:
+            best_ncc, best_k = ncc, k
+
+    if best_k == 0:
+        return cc, H
+    T = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, best_k * row_px], [0.0, 0.0, 1.0]])
+    return align_refine(sp, tp, cc, H @ T)
 
 
 # ================= INPUT LOADING =================
@@ -258,6 +285,8 @@ def match_pages(pages, tmpl, need_back, log):
         name = "front" if t == 0 else "back"
         if H is not None and cc >= MIN_ALIGN_CC:
             cc, H = align_refine(pages[i]._pyr, tmpl.pyr[t], cc, H)
+            if t == 1:
+                cc, H = _snap_back_rows(pages[i]._pyr, tmpl.pyr[t], cc, H, tmpl.back_row_px)
         if cc < MIN_ALIGN_CC or H is None:
             raise ScoringError(
                 f"Could not line up the {name} page of the Scantron (match {cc:.2f}). "

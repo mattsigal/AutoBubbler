@@ -27,7 +27,7 @@ def get_desktop_path():
     """ Cross-platform way to get the Desktop path """
     return os.path.join(os.path.expanduser("~"), "Desktop")
 
-APP_VERSION = "v1.6"
+APP_VERSION = "v1.6.1"
 BLANK_PDF_NAME = "DocSolScantron.enc" # Now using encrypted file
 ICON_NAME = "AutoBubbler.ico" 
 EMBEDDED_KEY = b"K19UjqIKt63Ff2SjTHfU6wgj_5sRL-oejBjT1tmBZ50="
